@@ -1,0 +1,68 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Arrange files
+        run: |
+          mkdir -p lib assets/www tools android_overrides
+          mv main.dart lib/main.dart
+          mv index.html assets/www/index.html
+          mv chime.wav icon.png icon_fg.png assets/
+          mv AndroidManifest.xml android_overrides/AndroidManifest.xml
+          mv patch_android.py tools/patch_android.py
+
+      - name: Create Android project
+        run: |
+          flutter create --org com.wird --project-name wird --platforms=android .
+          rm -rf test
+
+      - name: Patch Android (permissions, sound, desugaring)
+        run: python3 tools/patch_android.py
+
+      - run: flutter pub get
+
+      - name: Launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk wird.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wird-apk
+          path: wird.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: وِرد — أحدث نسخة APK
+          body: حمّل الملف wird.apk وثبّته على هاتفك.
+          files: wird.apk
+          make_latest: true
